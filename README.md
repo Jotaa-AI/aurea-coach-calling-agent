@@ -1,36 +1,138 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Aurea Coach
 
-## Getting Started
+Web app local para usar Aurea Coach como coach comercial en directo durante llamadas de cold calling a clinicas de medicina estetica.
 
-First, run the development server:
+## Ejecutar en local
+
+```bash
+npm install
+npm run dev
+```
+
+La app arranca en `http://localhost:3000` si el puerto esta libre. En esta sesion esta corriendo en `http://localhost:3002`.
+
+## Scripts
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run build
+npm run lint
+npm run start
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Variables de entorno
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Copia `.env.example` a `.env.local` si quieres conectar una transcripcion real.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+NEXT_PUBLIC_TRANSCRIPTION_ENDPOINT=
+NEXT_PUBLIC_ANALYSIS_ENDPOINT=
+```
 
-## Learn More
+Sin variables, la app funciona en modo local:
 
-To learn more about Next.js, take a look at the following resources:
+- Modo practica: sin microfono y sin audio guardado; permite pegar transcripcion manual.
+- Modo grabado: pide microfono, graba audio con `MediaRecorder` y usa `SpeechRecognition` del navegador si esta disponible.
+- Si `NEXT_PUBLIC_TRANSCRIPTION_ENDPOINT` existe, los chunks de audio se envian por `POST multipart/form-data` al endpoint.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Donde conectar transcripcion real
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Archivo: `src/lib/transcriptionClient.ts`
 
-## Deploy on Vercel
+Funcion principal:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```ts
+transcribeAudioChunk(audioChunk, { sessionId, language })
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Contrato esperado de respuesta:
+
+```json
+{
+  "text": "transcripcion del chunk",
+  "speaker": "commercial | clinic | unknown",
+  "confidence": 0.84,
+  "source": "api"
+}
+```
+
+Para OpenAI Realtime API, sustituye o complementa `createLiveTranscriber()` por un cliente WebRTC/WebSocket y emite `TranscriptSegment` hacia `appendTranscriptSegment`.
+
+## Donde conectar analisis real
+
+Archivo: `src/lib/callAnalyzer.ts`
+
+Funciones actuales:
+
+```ts
+analyzeTranscript(transcript, setup)
+generateLiveSuggestion(transcript, analysis, setup)
+analyzeTranscriptWithEndpoint(transcript, setup)
+```
+
+La version actual usa reglas comerciales locales. `analyzeTranscriptWithEndpoint` ya lee `NEXT_PUBLIC_ANALYSIS_ENDPOINT`, envia `transcript`, `setup` y el analisis local como contexto, y espera `CoachAnalysis` + `LiveSuggestion`.
+
+Contrato esperado de respuesta:
+
+```json
+{
+  "analysis": {
+    "state": "ask_meeting",
+    "callStage": "cierre",
+    "interestLevel": "alto",
+    "urgencyLevel": "medio",
+    "primaryPain": "Falta de seguimiento a consultas",
+    "primaryObjection": "Sin objecion detectada",
+    "nextRecommendedAction": "Pide una reunion corta de 15 minutos.",
+    "riskLevel": "bajo",
+    "closingSignal": true,
+    "qualityScore": 78,
+    "talkRatio": 42,
+    "questionCount": 3,
+    "detectedPains": [],
+    "detectedObjections": [],
+    "playbookChecks": [],
+    "dealRisks": [],
+    "alerts": ["Buen momento para pedir reunion."]
+  },
+  "suggestion": {
+    "id": "server-generated-id",
+    "timestamp": 1777050000000,
+    "title": "Pregunta ahora",
+    "exactQuestion": "Te encaja verlo en una reunion corta de 15 minutos?",
+    "reasoning": "Ya hay dolor reconocido y no conviene vender por telefono.",
+    "priority": "alto",
+    "type": "cierre"
+  }
+}
+```
+
+## Estructura principal
+
+```txt
+src/app/page.tsx
+src/components/CallSetupForm.tsx
+src/components/LiveCallDashboard.tsx
+src/components/TranscriptPanel.tsx
+src/components/AureaCoachCard.tsx
+src/components/SuggestionPanel.tsx
+src/components/FinalReport.tsx
+src/lib/audioRecorder.ts
+src/lib/transcriptionClient.ts
+src/lib/callAnalyzer.ts
+src/lib/reportGenerator.ts
+src/lib/callStore.ts
+src/types/call.ts
+```
+
+## Privacidad operativa
+
+La app no permite iniciar grabacion si no esta marcado el consentimiento:
+
+> He informado a la persona de que la llamada puede grabarse y analizarse para uso interno.
+
+Si no hay consentimiento, se puede usar modo practica / sin grabar. Ese modo no activa microfono ni guarda audio.
+
+## Exportacion
+
+El reporte final permite descargar Markdown y JSON, e incluye audio grabado cuando existe.
